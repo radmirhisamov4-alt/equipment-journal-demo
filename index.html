@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал выдачи техники</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #172b32; background: #f3f6f5; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { color: #fff; background: #13383b; padding: 2rem max(1.25rem, calc((100% - 1040px) / 2)); }
+header h1 { margin: 0 0 .45rem; line-height: 1.15; font-size: clamp(1.8rem, 5vw, 2.65rem); }
+header p { margin: 0; color: #d3ebe6; }
+main { width: min(1040px, calc(100% - 2.5rem)); margin: 1.55rem auto 3rem; }
+h2 { font-size: 1.3rem; margin: 0 0 .7rem; }
+section { margin-bottom: 1.55rem; }
+.panel { padding: 1.2rem; background: #fff; border: 1px solid #d5e0dc; border-radius: .55rem; }
+form { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(13rem, 2fr) auto; gap: .75rem; align-items: end; }
+label { display: block; font-size: .93rem; font-weight: 650; }
+input, button { font: inherit; border-radius: .35rem; min-height: 2.65rem; }
+input { width: 100%; margin-top: .3rem; border: 1px solid #849d99; padding: .48rem .7rem; }
+button { border: 1px solid #9aaca7; padding: .48rem .8rem; color: #174542; background: #fff; cursor: pointer; font-weight: 650; }
+button:hover { background: #eef6f4; }
+.primary { border-color: #145a53; color: #fff; background: #145a53; }
+.primary:hover { background: #0e4843; }
+:focus-visible { outline: 3px solid #bd5b26; outline-offset: 3px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; margin-bottom: .85rem; }
+.toolbar label { flex: 1 1 15rem; }
+.table-wrap { overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .58rem .7rem; text-align: left; border-bottom: 1px solid #e0e8e5; }
+thead { background: #e8f0ed; }
+td:last-child { white-space: nowrap; }
+td:first-child { font-variant-numeric: tabular-nums; }
+.state { color: #19573b; font-weight: 650; }
+.issued { color: #89421d; }
+#message { min-height: 1.4rem; margin: .85rem 0 0; color: #16533f; }
+#message[data-error] { color: #9c2921; font-weight: 650; }
+.save-status { margin: 0 0 1rem; padding: .7rem .85rem; border: 1px solid #c0d8ce; border-radius: .4rem; background: #e8f4ed; }
+.save-status[data-error] { background: #fff3e4; border-color: #e4c097; }
+#copy-message[data-error] { color: #9c2921; font-weight: 650; }
+dialog { width: min(440px, calc(100% - 2rem)); border: 1px solid #849d99; border-radius: .55rem; padding: 1.3rem; color: #172b32; }
+dialog::backdrop { background: #17333580; }
+dialog form { display: block; }
+.dialog-buttons { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .9rem; }
+.note { color: #425b60; margin: .85rem 0 0; font-size: .93rem; }
+@media (max-width: 650px) { form { grid-template-columns: 1fr; } th, td { padding: .48rem; } }
+</style>
+</head>
+<body>
+<header><h1>Журнал выдачи техники</h1><p>Учебная демонстрация совместимости</p></header>
+<main>
+<p id="storage-status" class="save-status" role="status" aria-live="polite"></p>
+<section class="panel" aria-labelledby="create-heading">
+<h2 id="create-heading">Добавить технику</h2>
+<form id="equipment-form" novalidate>
+<label>Инвентарный номер<input id="number" inputmode="numeric" maxlength="12" placeholder="Например, 00039" required></label>
+<label>Наименование<input id="name" maxlength="80" placeholder="Например, Проектор" required></label>
+<button type="submit" class="primary">Добавить</button>
+</form>
+<p id="message" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" aria-labelledby="list-heading">
+<h2 id="list-heading">Список техники</h2>
+<div class="toolbar">
+<label>Поиск по номеру или названию<input id="search" type="search" placeholder="Например, 00037"></label>
+<button id="export" type="button">Скачать CSV</button>
+</div>
+<div class="table-wrap">
+<table aria-label="Список техники">
+<thead><tr><th scope="col">Номер</th><th scope="col">Наименование</th><th scope="col">Состояние</th><th scope="col">Действие</th></tr></thead>
+<tbody id="equipment"></tbody>
+</table>
+</div>
+</section>
+<section class="panel" aria-labelledby="copy-heading">
+<h2 id="copy-heading">Резервная копия</h2>
+<div class="toolbar">
+<button id="backup" type="button">Сохранить копию JSON</button>
+<button id="restore" type="button">Загрузить копию JSON</button>
+<button id="reset" type="button">Вернуть учебные данные</button>
+<input id="import-file" type="file" accept=".json,application/json" hidden aria-label="Файл резервной копии">
+</div>
+<p class="note">Загрузка копии заменяет список и историю. Копия JSON пригодится для переноса на другой компьютер, в другой браузер или после очистки его данных.</p>
+<p id="copy-message" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" aria-labelledby="history-heading">
+<h2 id="history-heading">История выдачи и возврата</h2>
+<p class="note">Сначала показываются последние операции. Время отображается в часовом поясе компьютера.</p>
+<div class="table-wrap">
+<table aria-label="История выдачи и возврата">
+<thead><tr><th scope="col">Дата и время</th><th scope="col">Операция</th><th scope="col">Номер</th><th scope="col">Получатель</th></tr></thead>
+<tbody id="history"></tbody>
+</table>
+</div>
+</section>
+<dialog id="movement-dialog" aria-labelledby="movement-heading">
+<form id="movement-form">
+<h2 id="movement-heading"></h2>
+<label>Имя получателя<input id="recipient" maxlength="80" autocomplete="off" required></label>
+<p id="movement-error" role="status" aria-live="polite"></p>
+<div class="dialog-buttons">
+<button type="submit" class="primary">Подтвердить</button>
+<button type="button" id="cancel-movement">Отмена</button>
+</div>
+</form>
+</dialog>
+</main>
+<script>
+'use strict';
+const defaults = [
+  { id: '00037', name: 'Монитор, 24 дюйма', issued: false },
+  { id: '00038', name: 'Ноутбук "Учебный"', issued: true },
+];
+const copyDefaults = () => defaults.map(row => ({ ...row }));
+const initialState = () => ({ format: 'equipment-demo-v2', rows: copyDefaults(), history: [] });
+const storageKey = 'equipment-journal-v2';
+const maxHistory = 5000;
+let state = initialState();
+let previousRaw = null;
+let unreadableStorage = false;
+let currentMovement = null;
+const byId = id => document.getElementById(id);
+const validId = value => typeof value === 'string' && /^[0-9]{1,12}$/.test(value);
+const validName = value => typeof value === 'string' && value.trim().length > 0 &&
+  value.length <= 80 && !/[\r\n]/.test(value);
+const stateText = row => row.issued ? 'Выдано' : 'В наличии';
+const movementText = action => action === 'issue' ? 'Выдача' : 'Возврат';
+const localTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' });
+
+function showStorage(text, error = false) {
+  show(text, error, 'storage-status');
+}
+
+function restoreLocal() {
+  try {
+    previousRaw = localStorage.getItem(storageKey);
+  } catch {
+    showStorage('Автосохранение недоступно. Сохраните изменения копией JSON.', true);
+    return;
+  }
+  if (previousRaw === null) {
+    showStorage('Изменения будут сохраняться в этом браузере.');
+    return;
+  }
+  try {
+    state = checkedBackup(JSON.parse(previousRaw));
+    showStorage('Список и история загружены из этого браузера.');
+  } catch {
+    unreadableStorage = true;
+    showStorage('Не удалось прочитать сохранённые данные. Загрузите копию JSON или верните учебные данные.', true);
+  }
+}
+
+function updateState(next, replaceUnreadable = false) {
+  state = next;
+  if (unreadableStorage && !replaceUnreadable) {
+    showStorage('Повреждённая копия осталась в хранилище. Сохраните новые изменения в JSON.', true);
+    return;
+  }
+  try {
+    const currentRaw = localStorage.getItem(storageKey);
+    if (currentRaw !== previousRaw && !replaceUnreadable) {
+      showStorage('Другая вкладка изменила данные. Сохраните текущий список в JSON перед обновлением страницы.', true);
+      return;
+    }
+    const raw = JSON.stringify(next);
+    localStorage.setItem(storageKey, raw);
+    previousRaw = raw;
+    unreadableStorage = false;
+    showStorage('Изменения сохранены в этом браузере.');
+  } catch {
+    showStorage('Автосохранение недоступно. Изменения пока открыты на экране. Сохраните копию JSON.', true);
+  }
+}
+
+function renderHistory() {
+  const body = byId('history');
+  body.replaceChildren();
+  if (state.history.length === 0) {
+    const cell = body.insertRow().insertCell();
+    cell.colSpan = 4;
+    cell.textContent = 'Новых операций пока нет.';
+  }
+  for (const entry of state.history.slice().reverse()) {
+    const row = body.insertRow();
+    const timestamp = document.createElement('time');
+    timestamp.dateTime = entry.at;
+    timestamp.textContent = localTime.format(new Date(entry.at));
+    row.insertCell().append(timestamp);
+    row.insertCell().textContent = movementText(entry.action);
+    row.insertCell().textContent = entry.id;
+    row.insertCell().textContent = entry.recipient;
+  }
+}
+
+function openMovement(row, trigger) {
+  const action = row.issued ? 'return' : 'issue';
+  const last = state.history.findLast(entry => entry.id === row.id);
+  const knownRecipient = action === 'return' && last?.action === 'issue' ? last.recipient : '';
+  currentMovement = { id: row.id, action, trigger };
+  byId('movement-heading').textContent = (action === 'issue' ? 'Выдать' : 'Вернуть') + ' технику № ' + row.id;
+  byId('recipient').value = knownRecipient;
+  byId('recipient').readOnly = Boolean(knownRecipient);
+  byId('movement-error').textContent = '';
+  byId('movement-dialog').showModal();
+  if (knownRecipient) byId('movement-form').querySelector('[type=submit]').focus();
+}
+
+byId('movement-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!currentMovement) return;
+  const { id, action } = currentMovement;
+  const recipient = byId('recipient').value.trim();
+  if (!validName(recipient)) {
+    byId('movement-error').textContent = 'Введите имя получателя.';
+    return;
+  }
+  if (state.history.length >= maxHistory) {
+    byId('movement-error').textContent = 'Журнал достиг предела в 5000 операций. Сохраните копию JSON.';
+    return;
+  }
+  const issued = action === 'issue';
+  updateState({
+    ...state,
+    rows: state.rows.map(row => row.id === id ? { ...row, issued } : row),
+    history: [...state.history, { id, action, recipient, at: new Date().toISOString() }],
+  });
+  byId('movement-dialog').close('saved');
+  render();
+  renderHistory();
+  const nextAction = issued ? 'Вернуть' : 'Выдать';
+  document.querySelector('[aria-label="' + nextAction + ' ' + id + '"]')?.focus();
+  show('Техника № ' + id + (issued ? ' выдана.' : ' возвращена.'));
+});
+byId('cancel-movement').addEventListener('click', () => byId('movement-dialog').close());
+byId('movement-dialog').addEventListener('close', event => {
+  if (event.currentTarget.returnValue !== 'saved') currentMovement?.trigger.focus();
+  event.currentTarget.returnValue = '';
+  currentMovement = null;
+});
+
+function show(text, error = false, target = 'message') {
+  const box = byId(target);
+  box.textContent = text;
+  box.toggleAttribute('data-error', error);
+}
+
+function render() {
+  const body = byId('equipment');
+  const term = byId('search').value.trim().toLocaleLowerCase('ru');
+  const filtered = state.rows.filter(row =>
+    row.id.includes(term) || row.name.toLocaleLowerCase('ru').includes(term));
+  body.replaceChildren();
+  if (filtered.length === 0) {
+    const cell = body.insertRow().insertCell();
+    cell.colSpan = 4;
+    cell.textContent = 'По запросу ничего не найдено.';
+  }
+  for (const row of filtered) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = row.id;
+    tr.insertCell().textContent = row.name;
+    const state = tr.insertCell();
+    state.textContent = stateText(row);
+    state.className = row.issued ? 'state issued' : 'state';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = row.issued ? 'Вернуть' : 'Выдать';
+    button.setAttribute('aria-label', button.textContent + ' ' + row.id);
+    button.addEventListener('click', () => openMovement(row, button));
+    tr.insertCell().append(button);
+  }
+  byId('export').disabled = filtered.length === 0;
+  return filtered;
+}
+
+function download(filename, text, type) {
+  const link = document.createElement('a');
+  const objectUrl = URL.createObjectURL(new Blob([text], { type }));
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+}
+
+function csvCell(value) {
+  const text = /^[\t ]*[=+@-]/.test(value) || /^[\t]/.test(value) ? "'" + value : value;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+
+function checkedBackup(raw) {
+  const oldFormat = raw?.format === 'equipment-demo-v1';
+  if ((!oldFormat && raw?.format !== 'equipment-demo-v2') || !Array.isArray(raw.rows) ||
+      raw.rows.length < 1 || raw.rows.length > 300) throw new Error('Неверный формат копии.');
+  const ids = new Set();
+  const rows = raw.rows.map(row => {
+    if (!row || !validId(row.id) || !validName(row.name) ||
+        typeof row.issued !== 'boolean' || ids.has(row.id)) {
+      throw new Error('Проверьте номера, названия и состояния в копии.');
+    }
+    ids.add(row.id);
+    return { id: row.id, name: row.name.trim(), issued: row.issued };
+  });
+  const entries = oldFormat ? [] : raw.history;
+  if (!Array.isArray(entries) || entries.length > maxHistory) throw new Error('Неверная история.');
+  const lastActions = new Map();
+  const history = entries.map(entry => {
+    if (!entry || !ids.has(entry.id) || !['issue', 'return'].includes(entry.action) ||
+        !validName(entry.recipient) || typeof entry.at !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(entry.at) ||
+        !Number.isFinite(Date.parse(entry.at)) || new Date(entry.at).toISOString() !== entry.at) {
+      throw new Error('Проверьте номера, даты и получателей в истории.');
+    }
+    const last = lastActions.get(entry.id);
+    if (last && (last.action === entry.action ||
+        (entry.action === 'return' && last.recipient !== entry.recipient.trim()))) {
+      throw new Error('Выдача и возврат в истории не согласованы.');
+    }
+    const clean = { id: entry.id, action: entry.action, recipient: entry.recipient.trim(), at: entry.at };
+    lastActions.set(clean.id, clean);
+    return clean;
+  });
+  if (rows.some(row => lastActions.has(row.id) && row.issued !== (lastActions.get(row.id).action === 'issue'))) {
+    throw new Error('Последние операции не совпадают с состояниями карточек.');
+  }
+  return { format: 'equipment-demo-v2', rows, history };
+}
+
+byId('equipment-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const id = byId('number').value.trim();
+  const name = byId('name').value.trim();
+  if (!validId(id)) return show('Введите от 1 до 12 цифр в поле номера.', true);
+  if (!validName(name)) return show('Введите название техники.', true);
+  if (state.rows.some(row => row.id === id)) return show('Такой инвентарный номер уже есть.', true);
+  if (state.rows.length >= 300) return show('В учебном списке можно хранить до 300 карточек.', true);
+  updateState({ ...state, rows: [...state.rows, { id, name, issued: false }] });
+  event.currentTarget.reset();
+  byId('search').value = '';
+  render();
+  show('Добавлена карточка № ' + id + '.');
+});
+byId('search').addEventListener('input', render);
+byId('export').addEventListener('click', () => {
+  const rows = render().map(row => [row.id, row.name, stateText(row)]);
+  const csv = [['Номер', 'Наименование', 'Состояние'], ...rows]
+    .map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  download('equipment.csv', '\uFEFF' + csv, 'text/csv;charset=utf-8');
+  show('Подготовлен CSV. Строк в отчёте: ' + rows.length + '.');
+});
+byId('backup').addEventListener('click', () => {
+  download('equipment-backup.json', JSON.stringify(state, null, 2), 'application/json');
+  show('Подготовлена копия карточек и истории.', false, 'copy-message');
+});
+byId('restore').addEventListener('click', () => byId('import-file').click());
+byId('import-file').addEventListener('change', async event => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 2000000) throw new Error('Файл слишком большой.');
+    const restored = checkedBackup(JSON.parse(await file.text()));
+    updateState(restored, true);
+    byId('search').value = '';
+    render();
+    renderHistory();
+    show('Копия загружена. Карточек: ' + restored.rows.length + '. Операций: ' + restored.history.length + '.', false, 'copy-message');
+  } catch {
+    show('Копия не загружена. Выберите исправный JSON-файл журнала.', true, 'copy-message');
+  } finally {
+    input.value = '';
+  }
+});
+byId('reset').addEventListener('click', () => {
+  if (!window.confirm('Заменить список учебными карточками и очистить историю?')) return;
+  updateState(initialState(), true);
+  byId('search').value = '';
+  byId('equipment-form').reset();
+  render();
+  renderHistory();
+  show('Учебные карточки восстановлены.', false, 'copy-message');
+});
+window.addEventListener('storage', event => {
+  if (event.key === storageKey || event.key === null) {
+    showStorage('Другая вкладка изменила данные. Сохраните свою копию JSON перед обновлением страницы.', true);
+  }
+});
+restoreLocal();
+render();
+renderHistory();
+</script>
+</body>
+</html>
